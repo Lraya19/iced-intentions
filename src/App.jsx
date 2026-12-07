@@ -23,7 +23,7 @@ import {
 } from './square';
 import { sendLoginCode, verifyLoginCode, onAuthChange, signOut, displayName } from './auth';
 import {
-  STAMPS_FOR_REWARD, getLoyaltyBalance, getLoyaltyHistory, getMyOrders,
+  STAMPS_FOR_REWARD, getLoyaltyBalance, fetchLoyaltyBalance, getLoyaltyHistory, getMyOrders,
   getFavorites, addFavorite, removeFavorite, claimOrder,
 } from './loyalty';
 import {
@@ -1004,7 +1004,9 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
 
   // ── Loyalty redemption state ──
   const [loyaltyBalance, setLoyaltyBalance] = useState(0);
-  const [redeemOn, setRedeemOn] = useState(false);
+  // null until they choose; 'use' applies the free drink, 'save' keeps it.
+  const [rewardChoice, setRewardChoice] = useState(null);
+  const redeemOn = rewardChoice === 'use';
 
   // Removing the last item here would otherwise leave them staring at an
   // empty checkout with a dead pay button.
@@ -1018,7 +1020,7 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
     if (user) {
       getLoyaltyBalance(user.id).then(b => { if (!cancelled) setLoyaltyBalance(b); });
     } else {
-      setLoyaltyBalance(0); setRedeemOn(false);
+      setLoyaltyBalance(0); setRewardChoice(null);
     }
     return () => { cancelled = true; };
   }, [user]);
@@ -1041,6 +1043,10 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
   const taxTotal = round2(taxableTotal * TAX_RATE);
   const effectiveTotal = round2(taxableTotal + taxTotal);
   const isFreeOrder = effectiveTotal <= 0 && (canRedeem && redeemOn);
+  // Both totals, so the reward offer can show exactly what it saves.
+  const totalWithoutReward = totalAfter(cartTotal);
+  const totalWithReward = totalAfter(cartTotal, cheapestDrinkPrice);
+  const totalPopKey = usePopKey(effectiveTotal);
 
   // Recomputed on every `now` tick so a day drops off the moment its
   // cutoff passes, even if the customer has been sitting on this page — and
@@ -1261,10 +1267,14 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
         // anywhere in the public site.
         pickupAddress: result.pickupAddress || null,
       };
-      try { await sendOrderEmails(order); } catch (e) { console.warn('Email send failed:', e); }
+      // The emails and the stamp-card read don't depend on each other.
+      const [loyalty] = await Promise.all([
+        loyaltyAfterOrder(user, loyaltyBalance, order.redeemed).catch(() => null),
+        sendOrderEmails(order).catch(e => console.warn('Email send failed:', e)),
+      ]);
 
       setSubmitting(false);
-      onComplete(order);
+      onComplete({ ...order, loyalty });
     } catch (err) {
       setSubmitting(false);
       handleSubmitError(err);
@@ -1308,6 +1318,11 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
             Almost yours
           </h1>
         </div>
+
+        {canRedeem && !payUnavailable && (
+          <RewardChoice choice={rewardChoice} onChoose={setRewardChoice}
+            freeAmount={cheapestDrinkPrice} totalWithout={totalWithoutReward} totalWith={totalWithReward} />
+        )}
 
         {inStore ? (
           <div style={{ background: '#2A1810', color: '#FAF1E4', padding: '18px 20px', borderRadius: '12px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1477,33 +1492,6 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
           )}
         </div>
 
-        {/* ── LOYALTY REWARD REDEMPTION ── */}
-        {canRedeem && !payUnavailable && (
-          <div style={{ background: redeemOn ? 'linear-gradient(135deg, #2A1810, #5C3A21)' : '#FFFEFA', padding: '18px 20px', borderRadius: '12px', marginBottom: '16px', border: redeemOn ? 'none' : '1.5px solid #E8A4B8', transition: 'background-color 0.3s, border-color 0.3s, color 0.3s, transform 0.3s, opacity 0.3s' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: redeemOn ? '#E8A4B8' : '#F0E2C9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Gift size={20} color="#2A1810" />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '19px', fontWeight: 600, color: redeemOn ? '#FAF1E4' : '#2A1810', fontStyle: 'italic' }}>
-                    Free drink reward
-                  </div>
-                  <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', color: redeemOn ? 'rgba(250,241,228,0.8)' : '#5C3A21' }}>
-                    {redeemOn
-                      ? `Your cheapest drink is on us (−$${cheapestDrinkPrice.toFixed(2)})`
-                      : `You have ${loyaltyBalance} stamps — redeem one free drink`}
-                  </div>
-                </div>
-              </div>
-              <button onClick={() => setRedeemOn(!redeemOn)} data-compact
-                style={{ flexShrink: 0, background: redeemOn ? '#E8A4B8' : '#2A1810', border: 'none', borderRadius: '999px', padding: '10px 18px', fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 600, cursor: 'pointer', color: redeemOn ? '#2A1810' : '#FAF1E4' }}>
-                {redeemOn ? 'Remove' : 'Redeem'}
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* ── YOUR ORDER ──────────────────────────────────────
             Item cards with the drink's own photo. Quantities are
             editable here: making someone go back to the menu to change
@@ -1585,7 +1573,10 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
           </div>
           <div style={{ borderTop: '1px solid rgba(92, 58, 33, 0.22)', marginTop: '12px', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '12px', letterSpacing: '0.2em', textTransform: 'uppercase', color: '#5C3A21' }}>Total</span>
-            <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '30px', color: '#2A1810', fontWeight: 600 }}>${effectiveTotal.toFixed(2)}</span>
+            <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '30px', color: '#2A1810', fontWeight: 600 }}>
+              {discount > 0 && <span style={{ fontSize: '17px', textDecoration: 'line-through', opacity: 0.5, marginRight: '8px', fontWeight: 500 }}>${totalWithoutReward.toFixed(2)}</span>}
+              <span key={totalPopKey} className={totalPopKey ? 'price-pop' : undefined}>${effectiveTotal.toFixed(2)}</span>
+            </span>
           </div>
         </div>
 
@@ -1621,8 +1612,9 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
             <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '10px', letterSpacing: '0.18em', textTransform: 'uppercase', color: '#5C3A21' }}>
               Total · {cart.reduce((s, i) => s + i.qty, 0)} {cart.reduce((s, i) => s + i.qty, 0) === 1 ? 'drink' : 'drinks'}
             </div>
-            <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '28px', fontWeight: 600, color: '#2A1810', lineHeight: 1.1 }}>
-              ${effectiveTotal.toFixed(2)}
+            <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '28px', fontWeight: 600, color: '#2A1810', lineHeight: 1.1, whiteSpace: 'nowrap' }}>
+              {discount > 0 && <span style={{ fontSize: '16px', textDecoration: 'line-through', opacity: 0.5, marginRight: '6px', fontWeight: 500 }}>${totalWithoutReward.toFixed(2)}</span>}
+              <span key={totalPopKey} className={totalPopKey ? 'price-pop' : undefined}>${effectiveTotal.toFixed(2)}</span>
             </div>
           </div>
           <button onClick={handleSubmit} disabled={submitDisabled}
@@ -1635,6 +1627,198 @@ const CheckoutFlow = ({ cart, cartTotal, user, paused, schedule, inStore = false
                   ? <><Gift size={15} /> Place free order</>
                   : <><Lock size={14} /> Pay ${effectiveTotal.toFixed(2)}</>}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════
+// LOYALTY: REWARD CHOICE + STAMP CELEBRATION
+// ═══════════════════════════════════════════════════════
+
+// What a customer pays for `subtotal` with `discount` off: tax is charged
+// on what's left, the same order of operations as process-payment.
+const totalAfter = (subtotal, discount = 0) => {
+  const taxable = Math.max(0, round2(subtotal - discount));
+  return round2(taxable + round2(taxable * TAX_RATE));
+};
+
+// A key that changes only when `value` changes after the first render, so
+// a price can pop when it moves without popping on page load.
+const usePopKey = (value) => {
+  const prev = useRef(value);
+  const n = useRef(0);
+  if (prev.current !== value) { prev.current = value; n.current += 1; }
+  return n.current;
+};
+
+// The card to celebrate after a paid order, or null when there's nothing
+// to show: a guest, or a stamp that didn't land. Re-reads the real balance
+// (the stamp is written before process-payment answers) and only falls
+// back to arithmetic if that read fails.
+async function loyaltyAfterOrder(user, before, redeemed) {
+  if (!user) return null;
+  const fetched = await fetchLoyaltyBalance(user.id);
+  if (fetched == null) {
+    const expected = redeemed ? before - STAMPS_FOR_REWARD : before + 1;
+    return expected >= 0 ? { stamps: expected, redeemed } : null;
+  }
+  if (!redeemed && fetched <= before) return null;
+  return { stamps: fetched, redeemed };
+}
+
+// Shown at the top of checkout to a signed-in customer with a free drink
+// banked, because a reward you have to scroll to find is one you forget.
+// Nothing is applied until they choose. Using it takes the cheapest drink
+// off and the total drops right there; saving it keeps the stamps.
+const RewardChoice = ({ choice, onChoose, freeAmount, totalWithout, totalWith }) => {
+  if (choice === 'use') {
+    return (
+      <div className="reward-offer" style={{ background: 'linear-gradient(135deg, #2A1810, #5C3A21)', color: '#FAF1E4', borderRadius: '14px', padding: '16px 18px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '13px' }}>
+        <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#E8A4B8', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Check size={20} color="#2A1810" />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '19px', fontStyle: 'italic', fontWeight: 600 }}>Free drink applied</div>
+          <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '12px', color: 'rgba(250,241,228,0.85)', marginTop: '2px' }}>
+            −${freeAmount.toFixed(2)} · total now{' '}
+            <span style={{ textDecoration: 'line-through', opacity: 0.6 }}>${totalWithout.toFixed(2)}</span>{' '}
+            <strong style={{ color: '#E8A4B8' }}>${totalWith.toFixed(2)}</strong>
+          </div>
+        </div>
+        <button onClick={() => onChoose('save')} data-compact
+          style={{ flexShrink: 0, background: 'transparent', border: '1.5px solid rgba(250,241,228,0.35)', color: '#FAF1E4', borderRadius: '999px', padding: '9px 15px', fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 600, cursor: 'pointer' }}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+
+  if (choice === 'save') {
+    return (
+      <div style={{ background: '#FFFEFA', border: '1px solid rgba(232,164,184,0.7)', borderRadius: '12px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <Gift size={17} color="#A83A56" style={{ flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, fontFamily: '"Cormorant Garamond", serif', fontSize: '16px', fontStyle: 'italic', color: '#2A1810' }}>
+          Free drink saved for next time.
+        </span>
+        <button onClick={() => onChoose('use')} data-compact
+          style={{ flexShrink: 0, background: 'none', border: 'none', color: '#A83A56', fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
+          Use it now
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="reward-offer" style={{ background: '#FFFEFA', border: '2px solid #E8A4B8', borderRadius: '16px', padding: '18px', marginBottom: '16px', boxShadow: '0 10px 28px rgba(232,164,184,0.25)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '13px', marginBottom: '14px' }}>
+        <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: '#F5D3DD', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Gift size={22} color="#2A1810" className="gift-wiggle" />
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '21px', fontStyle: 'italic', fontWeight: 600, color: '#2A1810', lineHeight: 1.2 }}>
+            You've earned a free drink!
+          </div>
+          <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '12px', color: '#5C3A21', marginTop: '3px', lineHeight: 1.45 }}>
+            Use it on this order and your cheapest drink (${freeAmount.toFixed(2)}) is on us — or keep it for next time.
+          </div>
+        </div>
+      </div>
+      <button onClick={() => onChoose('use')}
+        style={{ width: '100%', background: '#2A1810', color: '#FAF1E4', border: 'none', borderRadius: '999px', padding: '15px 18px', fontFamily: '"Outfit", sans-serif', fontSize: '12px', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px', flexWrap: 'wrap' }}>
+        <Gift size={15} /> Use my free drink
+        <span style={{ letterSpacing: '0.04em', textTransform: 'none', fontWeight: 500, opacity: 0.85 }}>
+          · <span style={{ textDecoration: 'line-through', opacity: 0.7 }}>${totalWithout.toFixed(2)}</span> ${totalWith.toFixed(2)}
+        </span>
+      </button>
+      <button onClick={() => onChoose('save')} data-compact
+        style={{ display: 'block', margin: '10px auto 0', background: 'none', border: 'none', color: '#5C3A21', fontFamily: '"Cormorant Garamond", serif', fontSize: '15px', fontStyle: 'italic', cursor: 'pointer', textDecoration: 'underline' }}>
+        Save it for later
+      </button>
+    </div>
+  );
+};
+
+// The loyalty card after a paid order, with this order's stamp pressing
+// onto it. `stamps` is the balance AFTER the order. A redeemed order earns
+// no stamp (process-payment either stamps or redeems), so that case shows
+// the reward being used instead. Reduced motion lands on the final card.
+const StampCelebration = ({ stamps, redeemed }) => {
+  const rewardsAvailable = Math.floor(stamps / STAMPS_FOR_REWARD);
+  const earned = stamps % STAMPS_FOR_REWARD;
+  const filled = rewardsAvailable > 0 && earned === 0 ? STAMPS_FOR_REWARD : earned;
+  const newIndex = redeemed ? -1 : filled - 1;
+  const completedNow = !redeemed && filled === STAMPS_FOR_REWARD;
+  const toGo = STAMPS_FOR_REWARD - filled;
+
+  let message;
+  if (redeemed) {
+    message = rewardsAvailable > 0
+      ? 'Enjoy your free drink! You still have another one waiting.'
+      : `Enjoy your free drink! Your card starts fresh${filled ? ` with ${filled} ${filled === 1 ? 'stamp' : 'stamps'}` : ''}.`;
+  } else if (completedNow) {
+    message = "That's 10! Your next drink is on us — redeem it at checkout.";
+  } else if (rewardsAvailable > 0) {
+    message = `${filled} of ${STAMPS_FOR_REWARD} on your new card — and a free drink is waiting for you.`;
+  } else {
+    message = `${filled} of ${STAMPS_FOR_REWARD} — ${toGo} more ${toGo === 1 ? 'stamp' : 'stamps'} until your free drink.`;
+  }
+
+  return (
+    <div className="stamp-anim" role="status" aria-live="polite" style={{ maxWidth: '420px', margin: '0 auto 28px auto', textAlign: 'left' }}>
+      <div className={`stamp-card${completedNow ? ' is-complete' : ''}`} style={{ background: 'linear-gradient(135deg, #2A1810, #5C3A21)', borderRadius: '18px', padding: '22px 22px 20px 22px', color: '#FAF1E4', position: 'relative', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', top: -20, right: -20, opacity: 0.08, pointerEvents: 'none' }}>
+          <Coffee size={120} />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', position: 'relative' }}>
+          <div>
+            <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '10px', letterSpacing: '0.25em', textTransform: 'uppercase', opacity: 0.7 }}>Your loyalty card</div>
+            <div style={{ fontFamily: '"Pinyon Script", cursive', fontSize: '34px', lineHeight: 1, marginTop: '4px' }}>
+              {redeemed ? 'reward redeemed' : 'stamp added'}
+            </div>
+          </div>
+          <Gift size={24} className={redeemed || completedNow ? 'gift-wiggle' : undefined} style={{ opacity: 0.9, flexShrink: 0 }} />
+        </div>
+
+        <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '12px', marginBottom: '18px', position: 'relative' }}>
+          {Array.from({ length: STAMPS_FOR_REWARD }).map((_, i) => {
+            const on = i < filled;
+            const isNew = i === newIndex;
+            return (
+              <div key={i} style={{ position: 'relative', aspectRatio: '1', borderRadius: '50%', border: '1.5px solid rgba(250,241,228,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '14px', opacity: 0.4 }}>{i + 1}</span>
+                {on && (
+                  <span className={isNew ? 'stamp-ink is-new' : 'stamp-ink'}
+                    style={{ position: 'absolute', inset: '-1.5px', borderRadius: '50%', background: '#E8A4B8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Coffee size={16} color="#2A1810" />
+                  </span>
+                )}
+                {isNew && (
+                  <>
+                    <span className="stamp-ring" aria-hidden="true" />
+                    {[0, 60, 120, 180, 240, 300].map(a => (
+                      <span key={a} className="stamp-spark" aria-hidden="true" style={{ '--a': `${a}deg` }} />
+                    ))}
+                    <span className="stamp-plus" aria-hidden="true">+1</span>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="stamp-msg" style={{ position: 'relative' }}>
+          {completedNow || (redeemed && rewardsAvailable > 0) || (!redeemed && rewardsAvailable > 0) ? (
+            <div style={{ background: '#E8A4B8', color: '#2A1810', borderRadius: '10px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Gift size={18} style={{ flexShrink: 0 }} />
+              <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '13px', fontWeight: 600, lineHeight: 1.4 }}>{message}</span>
+            </div>
+          ) : (
+            <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '17px', fontStyle: 'italic', opacity: 0.92 }}>
+              {message}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1656,6 +1840,8 @@ const OrderConfirmation = ({ order, onClose }) => (
       <p style={{ fontFamily: '"Cormorant Garamond", serif', fontStyle: 'italic', fontSize: '20px', color: '#5C3A21', margin: '12px 0 32px 0' }}>
         Thank you, {order.customer.name.split(' ')[0]}. Your order is queued with love.
       </p>
+
+      {order.loyalty && <StampCelebration stamps={order.loyalty.stamps} redeemed={order.loyalty.redeemed} />}
 
       <div style={{ background: '#FFFEFA', padding: '28px', borderRadius: '4px', textAlign: 'left', marginBottom: '24px', border: '1px solid rgba(92, 58, 33, 0.1)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '14px' }}>
@@ -1810,6 +1996,7 @@ const InStoreLanding = ({ user, onSignIn, onContinue }) => (
 const ClaimStampPage = ({ orderId, user, onSignIn, onDone }) => {
   const [status, setStatus] = useState('idle'); // idle | working | done | error
   const [error, setError] = useState('');
+  const [stamps, setStamps] = useState(null); // balance after the claim, for the card
   const tried = useRef(false);
 
   // Claim as soon as they're signed in — one fewer tap at the counter.
@@ -1818,7 +2005,10 @@ const ClaimStampPage = ({ orderId, user, onSignIn, onDone }) => {
     tried.current = true;
     setStatus('working');
     claimOrder(orderId)
-      .then(() => setStatus('done'))
+      .then(async () => {
+        setStamps(await fetchLoyaltyBalance(user.id).catch(() => null));
+        setStatus('done');
+      })
       .catch(err => { setError(err.message || 'Could not claim that stamp.'); setStatus('error'); });
   }, [user, orderId]);
 
@@ -1827,7 +2017,16 @@ const ClaimStampPage = ({ orderId, user, onSignIn, onDone }) => {
       <div style={{ textAlign: 'center', padding: '26px 0' }}>
         <InfinityHeart size={40} color="#2A1810" />
 
-        {status === 'done' ? (
+        {status === 'done' && stamps > 0 ? (
+          <>
+            <div style={{ height: '18px' }} />
+            <StampCelebration stamps={stamps} redeemed={false} />
+            <button onClick={onDone}
+              style={{ background: '#2A1810', color: '#FAF1E4', padding: '14px 30px', borderRadius: '999px', border: 'none', fontFamily: '"Outfit", sans-serif', fontSize: '12px', letterSpacing: '0.14em', textTransform: 'uppercase', cursor: 'pointer' }}>
+              View my card
+            </button>
+          </>
+        ) : status === 'done' ? (
           <>
             <div style={{ display: 'inline-flex', width: '74px', height: '74px', borderRadius: '50%', background: '#E8A4B8', alignItems: 'center', justifyContent: 'center', margin: '16px 0' }}>
               <Check size={34} color="#FFFEFA" />
@@ -1907,7 +2106,8 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
   const [applePayObj, setApplePayObj] = useState(null);
   const [payUnavailable, setPayUnavailable] = useState(!isSquareConfigured());
   const [loyaltyBalance, setLoyaltyBalance] = useState(0);
-  const [redeemOn, setRedeemOn] = useState(false);
+  const [rewardChoice, setRewardChoice] = useState(null);
+  const redeemOn = rewardChoice === 'use';
   const [receipt, setReceipt] = useState(null);
   const cardMounted = useRef(false);
 
@@ -1924,7 +2124,7 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
   useEffect(() => {
     let alive = true;
     if (user) getLoyaltyBalance(user.id).then(b => { if (alive) setLoyaltyBalance(b); });
-    else { setLoyaltyBalance(0); setRedeemOn(false); }
+    else { setLoyaltyBalance(0); setRewardChoice(null); }
     return () => { alive = false; };
   }, [user]);
 
@@ -1940,6 +2140,7 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
   const tax = round2(taxable * TAX_RATE);
   const total = round2(taxable + tax);
   const isFree = total <= 0;
+  const totalPopKey = usePopKey(total);
 
   // Mount the card once we have both an order to pay and a signed-in payer.
   useEffect(() => {
@@ -1995,12 +2196,15 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
         buyerEmail: user?.email,
         note: `Iced Intentions — in-store ${orderId}`,
       });
+      const redeemed = Boolean(result.redeemed);
+      const loyalty = await loyaltyAfterOrder(user, loyaltyBalance, redeemed).catch(() => null);
       setReceipt({
         total: result.amountCharged ?? total,
         tax: result.tax ?? tax,
         discount: result.discountApplied || 0,
         receiptUrl: result.receiptUrl,
-        redeemed: Boolean(result.redeemed),
+        redeemed,
+        loyalty,
       });
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.');
@@ -2041,12 +2245,12 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
             <Check size={34} color="#FFFEFA" />
           </div>
           <h1 style={{ fontFamily: '"Pinyon Script", cursive', fontSize: '52px', color: '#2A1810', margin: '0 0 6px 0', fontWeight: 400, lineHeight: 1 }}>paid</h1>
-          <p style={{ fontFamily: '"Cormorant Garamond", serif', fontStyle: 'italic', fontSize: '18px', color: '#5C3A21', margin: '0 0 6px 0' }}>
+          <p style={{ fontFamily: '"Cormorant Garamond", serif', fontStyle: 'italic', fontSize: '18px', color: '#5C3A21', margin: '0 0 24px 0' }}>
             ${Number(receipt.total).toFixed(2)} — thank you!
           </p>
-          <p style={{ fontFamily: '"Outfit", sans-serif', fontSize: '13px', color: '#3D7A4F', fontWeight: 600, margin: '0 0 26px 0' }}>
-            {receipt.redeemed ? '🎁 Reward redeemed' : '☕ Stamp added to your card'}
-          </p>
+          {/* Only a signed-in payer earns a stamp, so a guest gets no
+              "stamp added" line that isn't true. */}
+          {receipt.loyalty && <StampCelebration stamps={receipt.loyalty.stamps} redeemed={receipt.loyalty.redeemed} />}
           {receipt.receiptUrl && (
             <p style={{ marginBottom: '20px' }}>
               <a href={receipt.receiptUrl} target="_blank" rel="noopener noreferrer" style={{ fontFamily: '"Outfit", sans-serif', fontSize: '12px', letterSpacing: '0.12em', textTransform: 'uppercase', color: '#5C3A21' }}>
@@ -2070,6 +2274,11 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
           your order
         </h1>
       </div>
+
+      {canRedeem && !payUnavailable && (
+        <RewardChoice choice={rewardChoice} onChoose={setRewardChoice}
+          freeAmount={cheapest} totalWithout={totalAfter(subtotal)} totalWith={totalAfter(subtotal, cheapest)} />
+      )}
 
       <div style={{ background: '#FFFEFA', border: '1px solid rgba(92,58,33,0.12)', borderRadius: '12px', padding: '18px 20px', marginBottom: '16px' }}>
         {items.map((i, idx) => (
@@ -2097,7 +2306,10 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
         </div>
         <div style={{ borderTop: '1px solid rgba(92,58,33,0.2)', marginTop: '10px', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '12px', letterSpacing: '0.2em', textTransform: 'uppercase', color: '#5C3A21' }}>Total</span>
-          <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '28px', color: '#2A1810', fontWeight: 600 }}>${total.toFixed(2)}</span>
+          <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '28px', color: '#2A1810', fontWeight: 600 }}>
+            {discount > 0 && <span style={{ fontSize: '16px', textDecoration: 'line-through', opacity: 0.5, marginRight: '8px', fontWeight: 500 }}>${totalAfter(subtotal).toFixed(2)}</span>}
+            <span key={totalPopKey} className={totalPopKey ? 'price-pop' : undefined}>${total.toFixed(2)}</span>
+          </span>
         </div>
       </div>
 
@@ -2131,21 +2343,6 @@ const ScanToPayPage = ({ orderId, user, onSignIn, onDone }) => {
         </div>
       ) : (
         <>
-          {canRedeem && (
-            <button onClick={() => setRedeemOn(!redeemOn)} data-compact
-              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', background: redeemOn ? '#2A1810' : '#FFFEFA', color: redeemOn ? '#FAF1E4' : '#2A1810', border: `1.5px solid ${redeemOn ? '#2A1810' : '#E8A4B8'}`, borderRadius: '12px', padding: '14px 16px', marginBottom: '14px', cursor: 'pointer', textAlign: 'left' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Gift size={18} />
-                <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '16px', fontStyle: 'italic', fontWeight: 600 }}>
-                  {redeemOn ? `Reward applied (−$${cheapest.toFixed(2)})` : `Use a free drink — ${loyaltyBalance} stamps`}
-                </span>
-              </span>
-              <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.1em', textTransform: 'uppercase', fontWeight: 600, flexShrink: 0 }}>
-                {redeemOn ? 'Remove' : 'Redeem'}
-              </span>
-            </button>
-          )}
-
           {applePayObj && !isFree && (
             <div style={{ marginBottom: '14px' }}>
               <button onClick={() => pay(applePayObj)} disabled={submitting} data-compact

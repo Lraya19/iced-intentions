@@ -24,6 +24,18 @@ export async function getLoyaltyBalance(userId) {
   return (data || []).reduce((sum, row) => sum + (row.delta || 0), 0);
 }
 
+// Same balance, but null when it couldn't be read, so a failed lookup is
+// never mistaken for an empty card.
+export async function fetchLoyaltyBalance(userId) {
+  if (!isSupabaseConfigured || !userId) return null;
+  const { data, error } = await supabase
+    .from('loyalty_events')
+    .select('delta')
+    .eq('user_id', userId);
+  if (error) { console.warn('Balance read failed:', error.message); return null; }
+  return (data || []).reduce((sum, row) => sum + (row.delta || 0), 0);
+}
+
 // Full loyalty ledger (most recent first) for the history view.
 export async function getLoyaltyHistory(userId, limit = 50) {
   if (!isSupabaseConfigured || !userId) return [];

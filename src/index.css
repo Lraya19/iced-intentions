@@ -818,3 +818,86 @@ button:active:not(:disabled):not([aria-disabled="true"]) {
 /* Auth modal rose from below, so it settles back down. */
 .modal-overlay.is-closing  { animation: scrimOut 240ms ease-in both; }
 .modal-content.is-closing  { animation: slideDown 240ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+
+/* ═══════════════════════════════════════════════════════
+   Loyalty: a stamp pressing onto the card after a paid order,
+   and the free-drink offer at checkout.
+   Timeline: card shows (0s) → stamp presses in (0.55s) → ring + sparks
+   + "+1" (0.95s) → message rises (1.35s). A card that just reached 10
+   glows twice after that.
+   ═══════════════════════════════════════════════════════ */
+.stamp-card { box-shadow: 0 14px 36px rgba(42, 24, 16, 0.22); }
+.stamp-card.is-complete { animation: stamp-card-glow 1.5s ease-in-out 1.3s 2 both; }
+
+.stamp-ink.is-new { animation: stamp-press 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.25) 0.55s both; }
+
+.stamp-ring {
+  position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid #E8A4B8; opacity: 0; pointer-events: none;
+  animation: stamp-ring 0.9s ease-out 0.95s both;
+}
+.stamp-spark {
+  position: absolute; left: 50%; top: 50%;
+  width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+  background: #F5D3DD; opacity: 0; pointer-events: none;
+  animation: stamp-spark 0.8s ease-out 0.98s both;
+}
+.stamp-plus {
+  position: absolute; left: 50%; top: -8px;
+  font-family: "Outfit", sans-serif; font-size: 12px; font-weight: 700;
+  color: #E8A4B8; opacity: 0; pointer-events: none; white-space: nowrap;
+  animation: stamp-plus 1.4s ease-out 1s both;
+}
+.stamp-msg   { animation: stamp-reveal 0.5s ease-out 1.35s both; }
+.reward-offer { animation: stamp-reveal 0.45s ease-out both; }
+.gift-wiggle { transform-origin: 50% 60%; animation: gift-wiggle 0.9s ease-in-out 0.4s 2 both; }
+.price-pop   { display: inline-block; animation: price-pop 0.5s ease-out both; }
+
+@keyframes stamp-press {
+  0%   { transform: scale(2.3) rotate(-30deg); opacity: 0; }
+  50%  { transform: scale(0.84) rotate(5deg);  opacity: 1; }
+  72%  { transform: scale(1.08) rotate(-2deg); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes stamp-ring {
+  0%   { transform: scale(0.7); opacity: 0.9; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+@keyframes stamp-spark {
+  0%   { transform: rotate(var(--a)) translateY(0) scale(1);       opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(-34px) scale(0.2); opacity: 0; }
+}
+@keyframes stamp-plus {
+  0%   { transform: translate(-50%, 8px); opacity: 0; }
+  20%, 70% { opacity: 1; }
+  100% { transform: translate(-50%, -26px); opacity: 0; }
+}
+@keyframes stamp-reveal {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes stamp-card-glow {
+  0%, 100% { box-shadow: 0 14px 36px rgba(42, 24, 16, 0.22); }
+  50%      { box-shadow: 0 0 0 4px rgba(232, 164, 184, 0.6), 0 18px 44px rgba(232, 164, 184, 0.45); }
+}
+@keyframes gift-wiggle {
+  0%, 100% { transform: none; }
+  20% { transform: rotate(-14deg) scale(1.1); }
+  40% { transform: rotate(10deg) scale(1.1); }
+  60% { transform: rotate(-6deg); }
+  80% { transform: rotate(3deg); }
+}
+@keyframes price-pop {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.14); color: #A83A56; }
+  100% { transform: scale(1); }
+}
+
+/* Reduced motion: land on the finished card straight away. The global
+   override above shortens durations but not delays, so drop those too,
+   and the purely decorative bursts go entirely. */
+@media (prefers-reduced-motion: reduce) {
+  .stamp-ink.is-new, .stamp-msg, .reward-offer, .gift-wiggle,
+  .stamp-card.is-complete, .price-pop { animation: none !important; }
+  .stamp-ring, .stamp-spark, .stamp-plus { display: none; }
+}
