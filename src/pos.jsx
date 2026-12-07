@@ -23,7 +23,7 @@ import {
   ChevronLeft, ShoppingBag, RotateCcw, Gift, ArrowLeft,
 } from 'lucide-react';
 import { InfinityHeart, QrCode } from './ui';
-import { MENU, ADD_ONS, addOnsFor, sizeLabel, TAX_RATE, round2, formatLocalDate } from './menu';
+import { MENU, ADD_ONS, addOnsFor, sizeLabel, sizesFor, priceFor, TAX_RATE, round2, formatLocalDate } from './menu';
 import { saveOrder } from './storage';
 import { settleCash, getOrderPaymentStatus } from './admin';
 
@@ -50,7 +50,7 @@ const makeLine = (drink, size) => ({
   photo: drink.photo || null,
   addOns: [],
   qty: 1,
-  basePrice: size === 'L' ? drink.priceL : drink.priceBucket,
+  basePrice: priceFor(drink, size),
 });
 
 const toItems = (lines) => lines.map(l => ({
@@ -104,9 +104,7 @@ const DrinkPad = ({ onAdd, large = false }) => {
 
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${large ? 210 : 165}px, 1fr))`, gap: '9px' }}>
         {items.map(d => {
-          const sizes = d.singleSize
-            ? [['BUCKET', '32 oz', d.priceBucket]]
-            : [['L', 'Large', d.priceL], ['BUCKET', 'Bucket', d.priceBucket]];
+          const sizes = sizesFor(d).map(sz => [sz, d.singleSize ? '32 oz' : sz === 'L' ? 'Large' : 'Bucket', priceFor(d, sz)]);
           return (
             <div key={d.id} style={{ border: '1.5px solid rgba(92,58,33,0.15)', borderRadius: '12px', background: '#FFFEFA', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               {large && d.photo && (

@@ -13,8 +13,8 @@ import { InfinityHeart, QrCode, useDismiss, useSwipeDismiss, scrollSoftly } from
 const PosPage = lazy(() => import('./pos').then(m => ({ default: m.PosPage })));
 const KioskPage = lazy(() => import('./pos').then(m => ({ default: m.KioskPage })));
 import {
-  MENU, ADD_ONS, SIZES, sizeLabel, addOnsFor, TAX_RATE, round2,
-  formatLocalDate,
+  MENU, ADD_ONS, SIZES, DRINK_BY_ID, sizeLabel, sizesFor, priceFor, allowedSize,
+  addOnsFor, TAX_RATE, round2, formatLocalDate,
 } from './menu';
 import { subscribeToSlots, bookSlot, saveOrder, getPayableOrder } from './storage';
 import { sendOrderEmails } from './email';
@@ -474,7 +474,7 @@ const HomePage = ({ setPage, onSignIn, user, onOrderDrink }) => {
             </div>
             {/* Center: Mornenita Mornings (hero) */}
             <div style={{ position: 'relative', zIndex: 2, width: 'clamp(170px, 30vw, 240px)', aspectRatio: '4 / 5', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 24px 60px rgba(42,24,16,0.28)' }}>
-              <img src="/drinks/mornenita-mornings-v3.jpeg" alt="Mornenita Mornings" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              <img src="/drinks/mornenita-mornings-v4.jpeg" alt="Mornenita Mornings" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
             </div>
             {/* Back-right: Azulita Fuse */}
             <div style={{ position: 'absolute', bottom: '4%', right: '6%', transform: 'rotate(8deg)', width: 'clamp(120px, 20vw, 168px)', aspectRatio: '4 / 5', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 14px 36px rgba(42,24,16,0.18)', zIndex: 1 }}>
@@ -596,13 +596,16 @@ const HomePage = ({ setPage, onSignIn, user, onOrderDrink }) => {
           </div>
 
           <div className="grid-2-md">
-            {Object.entries(MENU).map(([key, cat]) => (
+            {Object.entries(MENU).map(([key, cat]) => {
+              // Large-only categories (lattes) get no Bucket column.
+              const hasBucket = cat.items.some(i => i.priceBucket != null);
+              return (
               <div key={key}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(240, 226, 201, 0.2)', paddingBottom: '12px', marginBottom: '20px' }}>
                   <h3 style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '26px', margin: 0, fontWeight: 500, letterSpacing: '0.02em' }}>{cat.title}</h3>
                   <div style={{ display: 'flex', gap: '32px' }}>
                     <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.2em', textTransform: 'uppercase', opacity: 0.7 }}>L</span>
-                    <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.2em', textTransform: 'uppercase', opacity: 0.7 }}>Bucket</span>
+                    {hasBucket && <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.2em', textTransform: 'uppercase', opacity: 0.7 }}>Bucket</span>}
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -612,7 +615,7 @@ const HomePage = ({ setPage, onSignIn, user, onOrderDrink }) => {
                       <div style={{ flex: 1, borderBottom: '1px dotted rgba(240, 226, 201, 0.3)', height: '1px', minWidth: '20px' }} />
                       <div style={{ display: 'flex', gap: '32px', flexShrink: 0 }}>
                         <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '14px' }}>${item.priceL.toFixed(2)}</span>
-                        <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '14px', minWidth: '46px', textAlign: 'right' }}>${item.priceBucket.toFixed(2)}</span>
+                        {hasBucket && <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '14px', minWidth: '46px', textAlign: 'right' }}>{item.priceBucket != null ? `$${item.priceBucket.toFixed(2)}` : '—'}</span>}
                       </div>
                     </div>
                   ))}
@@ -621,7 +624,8 @@ const HomePage = ({ setPage, onSignIn, user, onOrderDrink }) => {
                   <p style={{ fontFamily: '"Cormorant Garamond", serif', fontStyle: 'italic', fontSize: '13px', opacity: 0.7, marginTop: '16px' }}>* {cat.note}</p>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div style={{ marginTop: '48px', borderTop: '1px solid rgba(240, 226, 201, 0.2)', paddingTop: '32px' }}>
@@ -812,7 +816,7 @@ const DrinkCustomizer = ({ drink, origin, onClose, onAdd, user, onSignIn }) => {
     return () => window.removeEventListener('keydown', onKey);
   }); // eslint-disable-line
 
-  const [size, setSize] = useState(drink.singleSize ? 'BUCKET' : 'L');
+  const [size, setSize] = useState(sizesFor(drink)[0]);
   const [addOns, setAddOns] = useState([]);
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState('');
@@ -822,7 +826,7 @@ const DrinkCustomizer = ({ drink, origin, onClose, onAdd, user, onSignIn }) => {
   const availableAddOns = useMemo(() => addOnsFor(drink.id), [drink.id]);
   const toggleAddOn = (id) => setAddOns(addOns.includes(id) ? addOns.filter(a => a !== id) : [...addOns, id]);
 
-  const basePrice = size === 'L' ? drink.priceL : drink.priceBucket;
+  const basePrice = priceFor(drink, size);
   const addOnTotal = addOns.reduce((s, id) => s + (ADD_ONS.find(a => a.id === id)?.price || 0), 0);
   const total = (basePrice + addOnTotal) * qty;
 
@@ -882,9 +886,9 @@ const DrinkCustomizer = ({ drink, origin, onClose, onAdd, user, onSignIn }) => {
 
           <div style={{ marginBottom: '20px' }}>
             <label style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', letterSpacing: '0.2em', textTransform: 'uppercase', color: '#5C3A21', display: 'block', marginBottom: '10px' }}>Size</label>
-            {drink.singleSize ? (
+            {sizesFor(drink).length === 1 ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '14px 16px', borderRadius: '4px', border: '1.5px solid #2A1810', background: '#FFFEFA' }}>
-                <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '13px', letterSpacing: '0.06em', fontWeight: 500, color: '#2A1810' }}>32 oz — one size</span>
+                <span style={{ fontFamily: '"Outfit", sans-serif', fontSize: '13px', letterSpacing: '0.06em', fontWeight: 500, color: '#2A1810' }}>{drink.singleSize ? '32 oz' : 'Large (24 oz)'} — one size</span>
                 <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '22px', fontWeight: 600, color: '#2A1810' }}>${drink.priceL.toFixed(2)}</span>
               </div>
             ) : (
@@ -2303,7 +2307,7 @@ const OrderPage = ({ cart, setCart, user, onSignIn, inStore = false, cartOpen, s
   const cartTotal = cart.reduce((sum, item) => sum + item.lineTotal, 0);
 
   const addToCart = (drink, size, addOns, qty, notes) => {
-    const basePrice = size === 'L' ? drink.priceL : drink.priceBucket;
+    const basePrice = priceFor(drink, size);
     const addOnTotal = addOns.reduce((s, id) => s + (ADD_ONS.find(a => a.id === id)?.price || 0), 0);
     const lineTotal = (basePrice + addOnTotal) * qty;
     setCart([...cart, {
@@ -2440,6 +2444,8 @@ const OrderPage = ({ cart, setCart, user, onSignIn, inStore = false, cartOpen, s
                     <span style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '13px', color: '#5C3A21', fontWeight: 500 }}>
                       {drink.singleSize
                         ? <>32 oz</>
+                        : drink.largeOnly
+                        ? <>24 oz</>
                         : drink.priceBucket !== drink.priceL
                           ? <>Bucket <span style={{ color: '#2A1810', fontWeight: 600 }}>${drink.priceBucket.toFixed(2)}</span></>
                           : <>One size</>}
@@ -2832,12 +2838,12 @@ const DashboardPage = ({ user, setPage, onReorder, isAdmin }) => {
                   {favorites.map(fav => (
                     <div key={fav.id} style={{ background: '#FFFEFA', border: '1px solid rgba(92,58,33,0.1)', borderRadius: '8px', padding: '14px', display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div style={{ flexShrink: 0 }}>
-                        <DrinkVisual gradient={fav.drink.gradient} photo={fav.drink.photo} size="xs" />
+                        <DrinkVisual gradient={fav.drink.gradient} photo={DRINK_BY_ID[fav.drink.id]?.photo || fav.drink.photo} size="xs" />
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontFamily: '"Cormorant Garamond", serif', fontSize: '18px', fontStyle: 'italic', fontWeight: 500, color: '#2A1810' }}>{fav.label || fav.drink.name}</div>
                         <div style={{ fontFamily: '"Outfit", sans-serif', fontSize: '11px', color: '#5C3A21', marginTop: '2px' }}>
-                          {fav.drink.name} · {sizeLabel(fav.drink.id, fav.drink.size)}
+                          {fav.drink.name} · {sizeLabel(fav.drink.id, allowedSize(fav.drink.id, fav.drink.size))}
                           {fav.drink.addOns?.length > 0 && ` · +${fav.drink.addOns.length} add-on${fav.drink.addOns.length > 1 ? 's' : ''}`}
                           {fav.drink.notes && ` · "${fav.drink.notes}"`}
                         </div>
@@ -2970,7 +2976,7 @@ const InPersonCharge = () => {
   );
 
   const addLine = (drink, size) => {
-    const basePrice = size === 'L' ? drink.priceL : drink.priceBucket;
+    const basePrice = priceFor(drink, size);
     setLines(ls => [...ls, {
       key: `${drink.id}-${size}-${ls.length}-${Date.now()}`,
       drinkId: drink.id, name: drink.name, size,
@@ -3070,7 +3076,7 @@ const InPersonCharge = () => {
               {d.name}
             </div>
             <div style={{ display: 'flex', gap: '5px' }}>
-              {(d.singleSize ? [['BUCKET', '32 oz', d.priceBucket]] : [['L', 'L', d.priceL], ['BUCKET', 'Bkt', d.priceBucket]]).map(([sz, lbl, pr]) => (
+              {sizesFor(d).map(sz => [sz, d.singleSize ? '32 oz' : sz === 'L' ? 'L' : 'Bkt', priceFor(d, sz)]).map(([sz, lbl, pr]) => (
                 <button key={sz} onClick={() => addLine(d, sz)} data-compact
                   style={{ flex: 1, padding: '6px 4px', borderRadius: '6px', border: 'none', background: '#2A1810', color: '#FAF1E4', fontFamily: '"Outfit", sans-serif', fontSize: '10px', letterSpacing: '0.06em', fontWeight: 600, cursor: 'pointer' }}>
                   {lbl} ${pr.toFixed(2)}
@@ -4209,18 +4215,26 @@ export default function App() {
 
   // Re-order a saved favorite: add it straight to the cart and go to order page.
   const handleReorder = (drink) => {
-    const basePrice = (drink.size === 'L' ? drink.priceL : drink.priceBucket) || 0;
+    const drinkId = drink.drinkId || drink.id;
+    // Price and picture come from today's menu, and a size we no longer
+    // sell (a bucket latte) falls back to one we do. The snapshot is only
+    // used if the drink has left the menu.
+    const current = DRINK_BY_ID[drinkId];
+    const size = allowedSize(drinkId, drink.size);
+    const basePrice = (current ? priceFor(current, size) : (size === 'L' ? drink.priceL : drink.priceBucket)) || 0;
     const addOnsTotal = (drink.addOnsData || []).reduce((s, a) => s + a.price, 0);
     const lineTotal = (basePrice + addOnsTotal) * (drink.qty || 1);
     const cartItem = {
       ...drink,
       id: `${drink.id}-${Date.now()}`,
-      drinkId: drink.drinkId || drink.id,
+      drinkId,
+      size,
+      photo: current?.photo || drink.photo || null,
       qty: drink.qty || 1,
       // basePrice must be carried on every cart item — the loyalty discount
       // picks the cheapest one, and a missing value poisons it to NaN.
       basePrice,
-      sizeDisplay: sizeLabel(drink.drinkId || drink.id, drink.size),
+      sizeDisplay: sizeLabel(drinkId, size),
       lineTotal,
     };
     setCart(prev => [...prev, cartItem]);

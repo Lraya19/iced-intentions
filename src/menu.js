@@ -32,11 +32,13 @@ const MENU = {
     title: 'Lattes',
     // Coffee modifiers only.
     addOns: ['oatmilk', 'extra-shot'],
+    // Lattes are Large only: no bucket size for coffee. process-payment
+    // has no bucket price for them either, so a bucket can't be charged.
     items: [
-      { id: 'dulce-moonkiss', photo: '/drinks/dulce-moon-kiss-v3.jpeg', name: 'Dulce Moon-Kiss', desc: 'Chocolate banana, topped with imported cinnamon from El Salvador', priceL: 8.00, priceBucket: 15.00, gradient: 'linear-gradient(180deg, #F5E6D3 0%, #C8A57A 50%, #6B4423 100%)' },
-      { id: 'mornenita-mornings', photo: '/drinks/mornenita-mornings-v3.jpeg', name: 'Mornenita Mornings', desc: 'Cinnamon churro flavor with cinnamon-dusted foam', priceL: 8.00, priceBucket: 15.00, gradient: 'linear-gradient(180deg, #FFF1DC 0%, #E8A85C 40%, #8B5E2C 100%)' },
-      { id: 'nube-blush', photo: '/drinks/nube-blush-v2.jpeg', name: 'Nube Blush', desc: 'Vanilla caramel with a silky vanilla foam', priceL: 8.00, priceBucket: 15.00, gradient: 'linear-gradient(180deg, #FFE4E1 0%, #E8A4B8 50%, #C18298 100%)' },
-      { id: 'besitos-brunette', photo: '/drinks/besitos-brunette-v2.jpeg', name: 'Besitos Brunette', desc: 'Cookie butter latte with cookie butter cold foam', priceL: 8.00, priceBucket: 15.00, gradient: 'linear-gradient(180deg, #D4A574 0%, #8B5E2C 50%, #4A2C17 100%)' },
+      { id: 'dulce-moonkiss', largeOnly: true, photo: '/drinks/dulce-moon-kiss-v4.jpeg', name: 'Dulce Moon-Kiss', desc: 'Chocolate banana, topped with imported cinnamon from El Salvador', priceL: 8.00, gradient: 'linear-gradient(180deg, #F5E6D3 0%, #C8A57A 50%, #6B4423 100%)' },
+      { id: 'mornenita-mornings', largeOnly: true, photo: '/drinks/mornenita-mornings-v4.jpeg', name: 'Mornenita Mornings', desc: 'Cinnamon churro flavor with cinnamon-dusted foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #FFF1DC 0%, #E8A85C 40%, #8B5E2C 100%)' },
+      { id: 'nube-blush', largeOnly: true, photo: '/drinks/nube-blush-v2.jpeg', name: 'Nube Blush', desc: 'Vanilla caramel with a silky vanilla foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #FFE4E1 0%, #E8A4B8 50%, #C18298 100%)' },
+      { id: 'besitos-brunette', largeOnly: true, photo: '/drinks/besitos-brunette-v2.jpeg', name: 'Besitos Brunette', desc: 'Cookie butter latte with cookie butter cold foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #D4A574 0%, #8B5E2C 50%, #4A2C17 100%)' },
     ],
   },
   refreshers: {
@@ -102,6 +104,25 @@ const sizeLabel = (drinkId, size) => {
   return size === 'L' ? 'Large' : 'Bucket';
 };
 
+// The sizes a drink is sold in. Refreshers are one 32 oz cup (stored as
+// BUCKET, priced the same as L); `largeOnly` drinks have no bucket.
+const sizesFor = (drink) => {
+  if (drink?.singleSize) return ['BUCKET'];
+  if (drink?.largeOnly) return ['L'];
+  return ['L', 'BUCKET'];
+};
+
+const priceFor = (drink, size) => (size === 'L' ? drink.priceL : drink.priceBucket);
+
+// A saved size we still sell, else the drink's first size, so a favorite
+// saved as a bucket latte comes back as a Large.
+const allowedSize = (drinkId, size) => {
+  const d = DRINK_BY_ID[drinkId];
+  if (!d) return size;
+  const sizes = sizesFor(d);
+  return sizes.includes(size) ? size : sizes[0];
+};
+
 
 // Returns YYYY-MM-DD in LOCAL time (not UTC).
 // Using toISOString() would shift the date in evening hours for non-UTC zones.
@@ -122,4 +143,4 @@ const parseLocalDate = (iso) => {
 };
 
 
-export { MENU, ADD_ONS, SIZES, DRINK_BY_ID, sizeLabel, addOnsFor, TAX_RATE, round2, formatLocalDate, toDisplayTime, parseLocalDate };
+export { MENU, ADD_ONS, SIZES, DRINK_BY_ID, sizeLabel, sizesFor, priceFor, allowedSize, addOnsFor, TAX_RATE, round2, formatLocalDate, toDisplayTime, parseLocalDate };

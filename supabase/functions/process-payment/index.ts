@@ -44,15 +44,18 @@ const SQUARE_HOSTS = {
 };
 
 // ── Authoritative price list. Must match MENU in src/menu.js. ──
-const PRICES: Record<string, { L: number; B: number }> = {
+// No B means no bucket size: a bucket of it prices at 0 and the cart is
+// refused.
+const PRICES: Record<string, { L: number; B?: number }> = {
   "matcha-verdi": { L: 10.50, B: 19.00 },
   "matcha-besitos": { L: 10.50, B: 19.00 },
   "matcha-blanqui": { L: 10.50, B: 19.00 },
   "matcha-rosa": { L: 10.50, B: 19.00 },
-  "dulce-moonkiss": { L: 8.00, B: 15.00 },
-  "mornenita-mornings": { L: 8.00, B: 15.00 },
-  "nube-blush": { L: 8.00, B: 15.00 },
-  "besitos-brunette": { L: 8.00, B: 15.00 },
+  // Lattes are Large only.
+  "dulce-moonkiss": { L: 8.00 },
+  "mornenita-mornings": { L: 8.00 },
+  "nube-blush": { L: 8.00 },
+  "besitos-brunette": { L: 8.00 },
   "sweet-cielo": { L: 8.00, B: 8.00 },
   "sunkissed-cielo": { L: 8.00, B: 8.00 },
   "coquetta-crush": { L: 8.00, B: 8.00 },
@@ -111,7 +114,7 @@ interface PaymentRequest {
 function basePrice(drinkId: string, size: string): number {
   const p = PRICES[drinkId];
   if (!p) return 0;
-  return String(size).toUpperCase() === "BUCKET" ? p.B : p.L;
+  return String(size).toUpperCase() === "BUCKET" ? (p.B ?? 0) : p.L;
 }
 
 // Re-price the whole cart from our own numbers. Returns null if the cart
@@ -125,7 +128,7 @@ function priceCart(items: CartItem[]): { total: number; cheapest: number } | nul
 
   for (const it of items) {
     const bp = basePrice(it?.drinkId, it?.size);
-    if (bp <= 0) return null; // unknown drink id
+    if (bp <= 0) return null; // unknown drink id, or a size it isn't sold in
 
     const qty = Number(it?.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY_PER_LINE) return null;
