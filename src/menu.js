@@ -38,7 +38,7 @@ const MENU = {
       { id: 'dulce-moonkiss', largeOnly: true, photo: '/drinks/dulce-moon-kiss-v4.jpeg', name: 'Dulce Moon-Kiss', desc: 'Chocolate banana, topped with imported cinnamon from El Salvador', priceL: 8.00, gradient: 'linear-gradient(180deg, #F5E6D3 0%, #C8A57A 50%, #6B4423 100%)' },
       { id: 'mornenita-mornings', largeOnly: true, photo: '/drinks/mornenita-mornings-v4.jpeg', name: 'Mornenita Mornings', desc: 'Cinnamon churro flavor with cinnamon-dusted foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #FFF1DC 0%, #E8A85C 40%, #8B5E2C 100%)' },
       { id: 'nube-blush', largeOnly: true, photo: '/drinks/nube-blush-v2.jpeg', name: 'Nube Blush', desc: 'Vanilla caramel with a silky vanilla foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #FFE4E1 0%, #E8A4B8 50%, #C18298 100%)' },
-      { id: 'besitos-brunette', largeOnly: true, photo: '/drinks/besitos-brunette-v2.jpeg', name: 'Besitos Brunette', desc: 'Cookie butter latte with cookie butter cold foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #D4A574 0%, #8B5E2C 50%, #4A2C17 100%)' },
+      { id: 'besitos-brunette', largeOnly: true, photo: '/drinks/besitos-brunette-v3.jpeg', name: 'Besitos Brunette', desc: 'Cookie butter latte with cookie butter cold foam', priceL: 8.00, gradient: 'linear-gradient(180deg, #D4A574 0%, #8B5E2C 50%, #4A2C17 100%)' },
     ],
   },
   refreshers: {
